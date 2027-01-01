@@ -233,6 +233,15 @@ public final class DeltaErrors {
     return new KernelException(message);
   }
 
+  public static KernelException writeOnUnpublishedCatalogDowngrade(String tablePath, long version) {
+    return new KernelException(
+        format(
+            "Cannot write to table `%s` at version %d because its catalog downgrade commit is "
+                + "unpublished. Ensure the catalog has published the commit, then reload the "
+                + "snapshot before retrying.",
+            tablePath, version));
+  }
+
   public static KernelException voidTypeDataWriteNotSupported() {
     return new KernelException(
         "Writing data files to a table whose schema contains a VOID type is not supported yet.");

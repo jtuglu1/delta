@@ -288,6 +288,14 @@ public class LogSegment {
   }
 
   /**
+   * Returns whether the segment ends at a staged commit ahead of any observed published version.
+   */
+  public boolean endsAtUnpublishedStagedCommit() {
+    return FileNames.isStagedDeltaFile(deltaAtEndVersion.getPath())
+        && maxPublishedDeltaVersion.orElse(-1L) < version;
+  }
+
+  /**
    * Returns the Delta file at the end {@code version} of this LogSegment.
    *
    * <p>If this LogSegment has checkpoints and deltas, then this is the last delta.

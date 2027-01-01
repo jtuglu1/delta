@@ -24,7 +24,7 @@ import java.util.ArrayList
 
 import scala.collection.JavaConverters._
 
-import io.delta.kernel.{CommitRange, SnapshotBuilder, TableManager}
+import io.delta.kernel.{CommitRange, Operation, SnapshotBuilder, TableManager, Transaction}
 import io.delta.kernel.CommitRangeBuilder.CommitBoundary
 import io.delta.kernel.Snapshot.ChecksumWriteMode
 import io.delta.kernel.defaults.MetricsEngine
@@ -45,7 +45,7 @@ import io.delta.kernel.internal.fs.Path
 import io.delta.kernel.internal.table.SnapshotBuilderImpl
 import io.delta.kernel.internal.tablefeatures.TableFeatures.{isCatalogManagedSupported, CATALOG_MANAGED_RW_FEATURE, CHECKPOINT_PROTECTION_W_FEATURE, IN_COMMIT_TIMESTAMP_W_FEATURE, TABLE_FEATURES_MIN_READER_VERSION, TABLE_FEATURES_MIN_WRITER_VERSION}
 import io.delta.kernel.internal.util.FileNames
-import io.delta.kernel.utils.{CloseableIterator, FileStatus}
+import io.delta.kernel.utils.{CloseableIterable, CloseableIterator, FileStatus}
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.apache.hadoop.conf.Configuration
@@ -596,6 +596,29 @@ class CatalogManagedE2EReadSuite extends AnyFunSuite
             afterCleanup.getLogSegment.getDeltaFileAtEndVersion.getPath))
           history.checkSnapshot(afterCleanup, 2)
       }
+    }
+  }
+
+  test("a staged catalog downgrade blocks a write until publication") {
+    withTransitionHistory(Seq(true, true, false)) { history =>
+      def buildWrite(snapshot: SnapshotImpl): Transaction =
+        snapshot.buildUpdateTableTransaction("test-engine", Operation.WRITE).build(defaultEngine)
+
+      // Given a ratified downgrade whose commit is still staged.
+      val staged = history.stageCommit(2)
+      val snapshot = history.snapshot(bound = Some(2), tail = List(staged))
+
+      // When a writer builds a transaction, it gets a publication error.
+      val error = intercept[KernelException](buildWrite(snapshot))
+      assert(error.getMessage.contains("catalog downgrade commit is unpublished"))
+
+      // Then publication allows a write from a reloaded snapshot with the same staged path.
+      history.publish(staged)
+      val reloaded = history.snapshot(bound = Some(2), tail = List(staged))
+      assert(
+        reloaded.getLogSegment.getDeltaFileAtEndVersion.getPath === staged.getFileStatus.getPath)
+      val result = buildWrite(reloaded).commit(defaultEngine, CloseableIterable.emptyIterable())
+      assert(result.getVersion === 3L)
     }
   }
 

@@ -188,6 +188,16 @@ public class TransactionImpl implements Transaction {
         (newProtocol.isPresent() && newMetadata.isPresent()) || readSnapshotOpt.isPresent());
     // TODO: look into migrating entire class into just (newMetadata, newProtocol, readSnapshotOpt)
 
+    readSnapshotOpt.ifPresent(
+        snapshot -> {
+          // The catalog must publish the staged downgrade before filesystem-managed writes.
+          if (!TableFeatures.isCatalogManagedSupported(snapshot.getProtocol())
+              && snapshot.getLogSegment().endsAtUnpublishedStagedCommit()) {
+            throw DeltaErrors.writeOnUnpublishedCatalogDowngrade(
+                snapshot.getPath(), snapshot.getVersion());
+          }
+        });
+
     this.isCreateOrReplace = isCreateOrReplace;
     this.dataPath = dataPath;
     this.logPath = new Path(dataPath, "_delta_log");
