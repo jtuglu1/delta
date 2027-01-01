@@ -404,10 +404,9 @@ public class SnapshotImpl implements Snapshot {
   public void writeCheckpoint(Engine engine) throws IOException {
     // A ratified downgrade can have a filesystem-managed protocol while its commit is staged.
     final LogSegment logSegment = getLogSegment();
-    final long maxPublishedVersion = logSegment.getMaxPublishedDeltaVersion().orElse(-1L);
-    if (FileNames.isStagedDeltaFile(logSegment.getDeltaFileAtEndVersion().getPath())
-        && maxPublishedVersion < version) {
-      throw DeltaErrors.checkpointOnUnpublishedCommits(getPath(), version, maxPublishedVersion);
+    if (logSegment.endsAtUnpublishedStagedCommit()) {
+      throw DeltaErrors.checkpointOnUnpublishedCommits(
+          getPath(), version, logSegment.getMaxPublishedDeltaVersion().orElse(-1L));
     }
     Checkpointer.checkpoint(engine, System::currentTimeMillis, this);
   }
